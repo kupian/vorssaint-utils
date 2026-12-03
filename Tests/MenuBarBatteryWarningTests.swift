@@ -40,6 +40,7 @@ enum MenuBarBatteryWarningTests {
                                             pressure: MemoryPressure?) -> NSAttributedString { preconditionFailure() }
         static func networkBlockAttachment(down: String, up: String, style: MenuBarBlockStyle) -> NSAttributedString { preconditionFailure() }
         static func diskActivityBlockAttachment(read: String, write: String, style: MenuBarBlockStyle) -> NSAttributedString { preconditionFailure() }
+        static func powerFlowBlockAttachment(input: String, system: String, style: MenuBarBlockStyle) -> NSAttributedString { preconditionFailure() }
     }
 
     static func run(_ suite: TestSuite) {

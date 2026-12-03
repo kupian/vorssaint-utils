@@ -202,6 +202,7 @@ enum MenuBarSegment {
     case usageBarBlock(label: String, fraction: Double?, style: MenuBarBlockStyle, pressure: MemoryPressure?)
     case networkBlock(down: String, up: String, style: MenuBarBlockStyle)
     case diskActivityBlock(read: String, write: String, style: MenuBarBlockStyle)
+    case powerFlowBlock(input: String, system: String, style: MenuBarBlockStyle)
     case batteryBlock(percent: Int, isCharging: Bool, externalConnected: Bool,
                       warning: BatteryWarning = .none, style: MenuBarBlockStyle)
     case dot(MemoryPressure)
@@ -581,7 +582,14 @@ enum MenuBarRenderer {
                                             style: style,
                                             pressure: nil)])
             case .power:
-                if let watts = snapshot.power?.systemWatts {
+                // On external power, stack the adapter's input above what the
+                // system draws; on battery there is no input to show.
+                if let power = snapshot.power, power.externalConnected,
+                   let input = power.adapterWatts, let system = power.systemWatts {
+                    groups.append([.powerFlowBlock(input: MetricFormat.wattsCompact(input),
+                                                   system: MetricFormat.wattsCompact(system),
+                                                   style: style)])
+                } else if let watts = snapshot.power?.systemWatts {
                     groups.append([.metricBlock(label: "PWR",
                                                 value: MetricFormat.wattsCompact(watts),
                                                 minimumValue: "99W",
@@ -745,6 +753,8 @@ enum MenuBarRenderer {
                 result.append(networkBlockAttachment(down: down, up: up, style: style))
             case let .diskActivityBlock(read, write, style):
                 result.append(diskActivityBlockAttachment(read: read, write: write, style: style))
+            case let .powerFlowBlock(input, system, style):
+                result.append(powerFlowBlockAttachment(input: input, system: system, style: style))
             case let .batteryBlock(percent, isCharging, externalConnected, warning, style):
                 result.append(batteryBlockAttachment(percent: percent,
                                                      isCharging: isCharging,
@@ -844,6 +854,19 @@ enum MenuBarRenderer {
                                                     write: String,
                                                     style: MenuBarBlockStyle) -> NSAttributedString {
         let image = diskActivityBlockImage(read: read, write: write, style: style)
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(x: 0,
+                                   y: (style == .readable ? -6.1 : -5.5) + legacyBlockAttachmentNudge,
+                                   width: image.size.width,
+                                   height: image.size.height)
+        return NSAttributedString(attachment: attachment)
+    }
+
+    private static func powerFlowBlockAttachment(input: String,
+                                                 system: String,
+                                                 style: MenuBarBlockStyle) -> NSAttributedString {
+        let image = powerFlowBlockImage(input: input, system: system, style: style)
         let attachment = NSTextAttachment()
         attachment.image = image
         attachment.bounds = NSRect(x: 0,
@@ -1046,6 +1069,61 @@ enum MenuBarRenderer {
                                  reservedLines: ["R000B", "W000B"],
                                  cacheKey: cacheKey,
                                  style: style)
+    }
+
+    static let powerFlowLabels = (input: "IN", system: "SYS")
+    static let powerFlowReservedValue = "999W"
+
+    static func powerFlowLabelFontSize(style: MenuBarBlockStyle) -> CGFloat {
+        style == .readable ? 7.2 : 6.6
+    }
+
+    static func powerFlowBlockWidth(style: MenuBarBlockStyle) -> CGFloat {
+        let labelFont = NSFont.systemFont(ofSize: powerFlowLabelFontSize(style: style), weight: .medium)
+        let valueFont = NSFont.monospacedSystemFont(ofSize: networkBlockFontSize(style: style), weight: .semibold)
+        let labelWidth = [powerFlowLabels.input, powerFlowLabels.system]
+            .map { ($0 as NSString).size(withAttributes: [.font: labelFont]).width }.max() ?? 0
+        let valueWidth = (powerFlowReservedValue as NSString).size(withAttributes: [.font: valueFont]).width
+        return ceil(labelWidth + 2.5 + valueWidth + (style == .readable ? 1.5 : 1.0))
+    }
+
+    /// Adapter input on the top row, system draw on the bottom: small labels
+    /// pinned left, values right-aligned so the watts line up.
+    private static func powerFlowBlockImage(input: String,
+                                            system: String,
+                                            style: MenuBarBlockStyle) -> NSImage {
+        let cacheKey = "powerFlow|\(input)|\(system)|\(style)" as NSString
+        if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
+
+        let labelFont = NSFont.systemFont(ofSize: powerFlowLabelFontSize(style: style), weight: .medium)
+        let valueFont = NSFont.monospacedSystemFont(ofSize: networkBlockFontSize(style: style),
+                                                    weight: .semibold)
+        let lineHeight = networkBlockLineHeight(style: style)
+        let height: CGFloat = style == .readable ? 22 : 20
+        let imageSize = NSSize(width: powerFlowBlockWidth(style: style), height: height)
+        let rows = [(powerFlowLabels.input, input), (powerFlowLabels.system, system)]
+        let image = NSImage(size: imageSize, flipped: false) { rect in
+            NSColor.clear.setFill()
+            rect.fill()
+            let labelAttrs = dynamicTextAttributes(font: labelFont)
+            let valueAttrs = dynamicTextAttributes(font: valueFont)
+            let valueHeight = (powerFlowReservedValue as NSString).size(withAttributes: valueAttrs).height
+            let bottomY = (imageSize.height - (lineHeight + valueHeight)) / 2
+            for (index, row) in rows.enumerated() {
+                let y = bottomY + lineHeight * CGFloat(1 - index)
+                let valueSize = (row.1 as NSString).size(withAttributes: valueAttrs)
+                let labelSize = (row.0 as NSString).size(withAttributes: labelAttrs)
+                (row.0 as NSString).draw(at: NSPoint(x: 0.5,
+                                                     y: y + (valueHeight - labelSize.height) / 2),
+                                         withAttributes: labelAttrs)
+                (row.1 as NSString).draw(at: NSPoint(x: max(0.5, imageSize.width - valueSize.width - 0.5), y: y),
+                                         withAttributes: valueAttrs)
+            }
+            return true
+        }
+        image.isTemplate = false
+        blockImageCache.setObject(image, forKey: cacheKey, cost: blockImageCost(image))
+        return image
     }
 
     private static func stackedRatesImage(lines: [String],

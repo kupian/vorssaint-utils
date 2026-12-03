@@ -201,6 +201,27 @@ struct MenuBarMetricsPreview: View {
             .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
                    height: style == .readable ? 22 : 20,
                    alignment: .center)
+        case let .powerFlowBlock(input, system, style):
+            VStack(spacing: -0.6) {
+                ForEach([(MenuBarRenderer.powerFlowLabels.input, input),
+                         (MenuBarRenderer.powerFlowLabels.system, system)], id: \.0) { row in
+                    HStack(spacing: 0) {
+                        Text(row.0)
+                            .font(.system(size: MenuBarRenderer.powerFlowLabelFontSize(style: style),
+                                          weight: .medium))
+                        Spacer(minLength: 2)
+                        Text(row.1)
+                            .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
+                                          weight: .semibold,
+                                          design: .monospaced))
+                    }
+                    .lineLimit(1)
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: MenuBarRenderer.powerFlowBlockWidth(style: style),
+                   height: style == .readable ? 22 : 20,
+                   alignment: .center)
         case let .batteryBlock(percent, isCharging, externalConnected, warning, style):
             HStack(spacing: style == .readable ? 5 : 4) {
                 Image(systemName: BatteryPowerSupport.menuBarSymbol(percent: percent,
